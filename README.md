@@ -56,6 +56,7 @@ Read the dry-run output first. Every setting is shown as `current -> new`, and s
 | `--lock-notifications-off` | No notifications at all on the lock screen (`secure/lock_screen_show_notifications` 1 → 0). The default only hides their content. Trade-off: alerts are missed while the phone is locked. Restored by `--restore`. |
 | `--location-device-only` | Location from the phone's GPS only, no Google network location (`secure/location_mode` 3 → 1). Trade-off: less accurate location. |
 | `--screen-timeout SECONDS` | Set the screen timeout, e.g. `60`. Minimum 10 seconds. |
+| `--step-by-step` | With `--run`: ask `[y/N]` before each setting or toggle is changed (Private DNS as one question, Google backup too). Answering no, or pressing Enter, skips it. Needs an interactive terminal. Package removals are not asked about. |
 | `--revoke-notifications PKG[,PKG...]` | Revoke notification access for these apps (package names from the manual recommendations). Restore grants it back. |
 | `--disable-adb` | With `--run`: turn off USB debugging and Developer options as the very last step. This ends the adb connection; turn USB debugging on again on the device to run the script later. |
 | `--no-color` | Turn off colored output. Colors are also off when `NO_COLOR` is set or the output is redirected to a file or pipe. |

@@ -94,6 +94,26 @@ class PrivacySettingsTest(unittest.TestCase):
         self.assertIn("[DRY]  global/b: 2 -> 3", out.getvalue())
 
 
+class StepByStepTest(unittest.TestCase):
+    def test_declined_change_is_skipped_and_accepted_one_is_written(self):
+        fake = FakeAdb({"global": {"a": "0", "b": "0"}})
+        with unittest.mock.patch.object(ad, "run_adb", fake), \
+                unittest.mock.patch("builtins.input", side_effect=["n", "y"]), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            ad.apply_privacy_settings([("global", "a", "1"), ("global", "b", "1")],
+                                      apply=True, confirm=ad.confirm_change)
+        self.assertEqual(fake.settings["global"], {"a": "0", "b": "1"})
+        self.assertIn("[SKIP] global/a: 0 -> 1 (not changed)", out.getvalue())
+
+    def test_end_of_input_counts_as_no(self):
+        fake = FakeAdb({"global": {"a": "0"}})
+        with unittest.mock.patch.object(ad, "run_adb", fake), \
+                unittest.mock.patch("builtins.input", side_effect=EOFError), \
+                contextlib.redirect_stdout(io.StringIO()):
+            ad.apply_privacy_settings([("global", "a", "1")], apply=True, confirm=ad.confirm_change)
+        self.assertEqual(fake.settings["global"]["a"], "0")
+
+
 class ManagedSettingsTest(unittest.TestCase):
     def test_location_setting_is_restorable(self):
         # --restore only reverts settings listed here, so the location option must be included

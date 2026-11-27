@@ -26,6 +26,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from datetime import datetime
 
 # ---------------------------------------------------------------------------
@@ -1133,8 +1134,22 @@ def restore_backup(path: str, apply: bool, restore_all: bool, force: bool,
         print(f"\nRestore finished ({failed} error(s)). A reboot of the device is recommended.")
 
 
-def apply_privacy_settings(settings: list[tuple[str, str, str]], apply: bool) -> None:
-    print("\n--- Privacy settings ---")
+def ask_yes_no(question: str) -> bool:
+    """Ask a y/N question. Only y or yes is a yes; end of input counts as no."""
+    try:
+        answer = input(f"{question} [y/N] ").strip().lower()
+    except EOFError:
+        print()
+        return False
+    return answer in ("y", "yes")
+
+
+def confirm_change(change: str) -> bool:
+    return ask_yes_no(f"Change {change}?")
+
+
+def apply_privacy_settings(settings: list[tuple[str, str, str]], apply: bool,
+                           confirm: Callable[[str], bool] | None = None) -> None:
     # One read per namespace instead of one adb call per setting (read-back below stays live)
     before = {}
     for ns in {s[0] for s in settings}:
@@ -1151,6 +1166,9 @@ def apply_privacy_settings(settings: list[tuple[str, str, str]], apply: bool) ->
         change = f"{namespace}/{key}: {current if current is not None else 'not set'} -> {value}"
         if not apply:
             print(f"[DRY]  {change}")
+            continue
+        if confirm and not confirm(change):
+            print(f"[SKIP] {change} (not changed)")
             continue
         code, _, err = run_adb(
             ["shell", f"settings put {namespace} {shlex.quote(key)} {shlex.quote(value)}"])
@@ -1358,12 +1376,14 @@ def set_google_backup(enable: bool) -> bool:
     return google_backup_enabled() == enable
 
 
-def apply_google_backup_off(apply: bool) -> None:
+def apply_google_backup_off(apply: bool, confirm: Callable[[str], bool] | None = None) -> None:
     print("\n--- Google backup ---")
     if not google_backup_enabled():
         print("[OK]   Google backup is off (already set)")
     elif not apply:
         print("[DRY]  Google backup: on -> off")
+    elif confirm and not confirm("Google backup: on -> off"):
+        print("[SKIP] Google backup: on -> off (not changed)")
     elif set_google_backup(False):
         print("[SET]  Google backup: on -> off")
     else:
@@ -1811,6 +1831,9 @@ def main() -> None:
                           "Battery on, 60 Hz if forced higher)")
     run.add_argument("--screen-timeout", type=int, metavar="SECONDS",
                      help="screen timeout in seconds, minimum 10, e.g. 60")
+    run.add_argument("--step-by-step", action="store_true",
+                     help="with --run: ask y/N before each setting or toggle is changed; "
+                          "answering no (or end of input) skips it")
     run.add_argument("--disable-adb", action="store_true",
                      help="with --run: turn off USB debugging and Developer options as the "
                           "last step. This ends the adb connection; turn USB debugging on "
@@ -1879,6 +1902,11 @@ def main() -> None:
     setup_colors(args.no_color)
     if args.screen_timeout is not None and args.screen_timeout < 10:
         parser.error("--screen-timeout must be at least 10 seconds")
+    if args.step_by_step:
+        if not args.run or args.restore:
+            parser.error("--step-by-step works with --run only (not with --restore)")
+        if not sys.stdin.isatty():
+            parser.error("--step-by-step needs an interactive terminal to ask questions in")
     apply = args.run
 
     if args.pair:
@@ -1939,9 +1967,14 @@ def main() -> None:
     if private_dns and not dns_supported:
         print(f"[SKIP] Private DNS needs Android 9 or newer (this device: Android {dev['android']}).")
         private_dns = None
+    if private_dns and args.step_by_step and not confirm_change(f"Private DNS to {private_dns}"):
+        print(f"[SKIP] Private DNS to {private_dns} (not changed)")
+        private_dns = None
+    # Two settings that must change together, so they are asked about once and written separately
+    dns_settings = []
     if private_dns:
-        settings += [("global", "private_dns_mode", "hostname"),
-                     ("global", "private_dns_specifier", private_dns)]
+        dns_settings = [("global", "private_dns_mode", "hostname"),
+                        ("global", "private_dns_specifier", private_dns)]
     if args.disable_agps:
         settings.append(("global", "assisted_gps_enabled", "0"))
     if args.screen_timeout:
@@ -1976,9 +2009,12 @@ def main() -> None:
     if private_dns and apply:
         dns_before = (get_setting("global", "private_dns_mode"),
                       get_setting("global", "private_dns_specifier"))
-    apply_privacy_settings(settings, apply)
+    confirm = confirm_change if args.step_by_step else None
+    print("\n--- Privacy settings ---")
+    apply_privacy_settings(settings, apply, confirm)
+    apply_privacy_settings(dns_settings, apply)
     if args.cloud:
-        apply_google_backup_off(apply)
+        apply_google_backup_off(apply, confirm)
     if private_dns and not verify_private_dns(private_dns) and apply:
         undo_private_dns(dns_before)
     if args.revoke_notifications:
