@@ -1,5 +1,6 @@
 # Device backups / logs (contain device-specific data)
 logs/
+python/
 
 # Byte-compiled / optimized files
 __pycache__/
